@@ -31,7 +31,16 @@ jobs:
       uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
     - name: Build
-      run: ./gradlew build
+      run: |
+        ./gradlew -Pcoverage build \
+          :app:createDebugUnitTestCoverageReport :engine:createDebugUnitTestCoverageReport
+
+    - name: Upload coverage
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: coverage-unit
+        path: "*/build/reports/coverage/"
+        if-no-files-found: error
 
   # The engine only runs for real once it is dexed and on ART, which no JVM test can stand in for.
   device-test:
@@ -57,7 +66,7 @@ jobs:
     # Before the emulator starts, so that the two do not compete for the runner.
     - name: Build test APKs
       run: |
-        ./gradlew -PsignWithDebugKey \
+        ./gradlew -PsignWithDebugKey -Pcoverage \
           :engine:assembleDebugAndroidTest :app:assembleRelease :smoke:assembleRelease
 
     # The runner's user may not open /dev/kvm by default, and without it the emulator is unusably slow.
@@ -81,7 +90,7 @@ jobs:
         script: |
           adb shell settings put global hide_error_dialogs 1
           adb shell dumpsys battery unplug
-          ./gradlew :engine:connectedDebugAndroidTest
+          ./gradlew -Pcoverage :engine:createDebugAndroidTestCoverageReport
           ./gradlew -PsignWithDebugKey :smoke:connectedReleaseAndroidTest
 
     # Gradle's own output names neither the tests that ran nor those that failed, and it succeeds
@@ -95,6 +104,13 @@ jobs:
             "$module/build/outputs/androidTest-results/"
         done
 
+    - name: Upload coverage
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: coverage-device
+        path: "*/build/reports/coverage/"
+        if-no-files-found: error
+
     - name: Upload test reports
       if: failure()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -104,7 +120,65 @@ jobs:
           */build/reports/androidTests/
           */build/outputs/androidTest-results/
 
+  # SonarQube Cloud gets coverage from the JVM unit tests and the engine's emulator tests. The smoke
+  # tests add nothing to it: measuring them would mean instrumenting the minified app they exist to
+  # test.
+  sonar:
+    name: Sonar analysis
+    needs: [check, device-test]
+    # A fork's pull request cannot get a token, and the merge queue's temporary branches are not
+    # worth analysing: the result arrives again when they reach main.
+    if: >-
+      github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # Swapped for a short-lived SonarQube Cloud token, so there is no secret.
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        # Sonar uses the history to tell which code is new.
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Set up Java
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: temurin
+        java-version: "25"
+
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+    - name: Download coverage
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: coverage-*
+        merge-multiple: true
+
+    # The analysis needs the compiled classes, and the scanner does not build them itself. This
+    # comes before signing in, as the token does not last long.
+    - name: Compile
+      run: |
+        ./gradlew assembleDebug compileDebugUnitTestSources compileDebugAndroidTestSources \
+          :smoke:assembleRelease
+
+    - name: Sign in to SonarQube Cloud
+      uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1
+      with:
+        project-key: aylett_puzzles-android
+
+    - name: Analyse
+      run: ./gradlew sonar
+
   # The one check that branch protection requires, so that adding a job above needs no change there.
+  # Sonar's is left out on purpose: it reports on the code, and an outage there should not stop a
+  # merge.
   build:
     name: Build
     needs: [check, device-test]

@@ -32,6 +32,16 @@ android {
   }
 }
 
+// Everything here is test code, though Android's test plugin keeps it in src/main.
+sonar {
+  properties {
+    // Excluding rather than emptying sonar.sources, as the scanner adds Android's manifest and
+    // source directories to that itself, and then refuses to index a file twice.
+    property("sonar.exclusions", "**/*")
+    property("sonar.tests", "src/main")
+  }
+}
+
 androidComponents {
   beforeVariants { it.enable = it.buildType == "release" }
 }

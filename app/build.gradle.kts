@@ -38,6 +38,10 @@ android {
   }
 
   buildTypes {
+    debug {
+      // Off unless asked for, so that a development build is not instrumented.
+      enableUnitTestCoverage = providers.gradleProperty("coverage").isPresent
+    }
     release {
       isMinifyEnabled = true
       isShrinkResources = true
