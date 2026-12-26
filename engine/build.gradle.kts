@@ -9,6 +9,14 @@ android {
     version = release(37) { minorApiLevel = 1 }
   }
 
+  buildTypes {
+    debug {
+      // Off unless asked for, so that a development build is not instrumented.
+      enableUnitTestCoverage = providers.gradleProperty("coverage").isPresent
+      enableAndroidTestCoverage = providers.gradleProperty("coverage").isPresent
+    }
+  }
+
   testOptions {
     // `android.util.Log` is only called when the module writes to stdout or stderr.
     unitTests.isReturnDefaultValues = true

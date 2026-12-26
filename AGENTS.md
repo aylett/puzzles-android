@@ -629,7 +629,12 @@ The commands to run them are in the README.
 CI runs the device tests on an emulator because Renovate's updates merge and release themselves:
 nobody looks at a new Endive or WASM build before players have it, so the tests have to. `Build` in
 `build.yml` is the only check the merge queue requires, and does nothing but gather the results of
-the other jobs. A job left out of its `needs` cannot block a merge.
+the other jobs. A job left out of its `needs` cannot block a merge, which is why `sonar` is: it
+reports on the code rather than judging whether it works.
+
+SonarQube Cloud's analysis runs in CI, with its Automatic Analysis off, because that cannot take
+coverage. The job signs in with GitHub's OIDC token ("secretless analysis", enabled on the Sonar
+organisation), so there is no token to store or rotate.
 
 `SmokeTest` opens each kind of screen, for the updates that compile but crash or draw nothing. Keep
 it small: every update waits for it. It is a module of its own that drives the app from another

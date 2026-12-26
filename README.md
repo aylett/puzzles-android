@@ -49,6 +49,10 @@ checks and tests.
 
 CI runs all of them, the last two on an emulator, and a pull request cannot merge unless they pass.
 
+[SonarQube Cloud](https://sonarcloud.io/project/overview?id=aylett_puzzles-android) reports coverage
+from the first two. CI builds them with `-Pcoverage`, which writes JaCoCo reports under each module's
+`build/reports/coverage`, and then analyses the code. The smoke tests are not counted.
+
 ## Releases
 
 `.github/workflows/release.yml` runs every night at 03:17 UTC. If anything that goes into the app has
