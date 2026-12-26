@@ -143,11 +143,17 @@ class SessionRegressionTest {
 
           // Arrow keys into the blank slide a tile, one direction at a time; at least one of the
           // four is legal wherever the blank is.
-          listOf(Buttons.CURSOR_UP, Buttons.CURSOR_DOWN, Buttons.CURSOR_LEFT, Buttons.CURSOR_RIGHT)
-            .first { key ->
+          val moved =
+            listOf(
+              Buttons.CURSOR_UP,
+              Buttons.CURSOR_DOWN,
+              Buttons.CURSOR_LEFT,
+              Buttons.CURSOR_RIGHT,
+            ).any { key ->
               session.key(key)
               session.revision.value > afterNewGame
             }
+          assertTrue(moved)
           val afterMove = session.revision.value
 
           // Nothing was asked of the mid-end that it could act on.

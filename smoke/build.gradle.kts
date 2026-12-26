@@ -51,3 +51,9 @@ dependencies {
   implementation(libs.androidx.test.runner)
   implementation(libs.androidx.test.uiautomator)
 }
+
+kotlin {
+  compilerOptions {
+    allWarningsAsErrors = true
+  }
+}

@@ -92,6 +92,12 @@ dependencies {
   androidTestImplementation(libs.kotlinx.coroutines.test)
 }
 
+kotlin {
+  compilerOptions {
+    allWarningsAsErrors = true
+  }
+}
+
 tasks.withType<Test>().configureEach {
   useJUnitPlatform()
 }

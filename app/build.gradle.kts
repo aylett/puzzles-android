@@ -116,6 +116,12 @@ aboutLibraries {
   }
 }
 
+kotlin {
+  compilerOptions {
+    allWarningsAsErrors = true
+  }
+}
+
 tasks.withType<Test>().configureEach {
   useJUnitPlatform()
 }
