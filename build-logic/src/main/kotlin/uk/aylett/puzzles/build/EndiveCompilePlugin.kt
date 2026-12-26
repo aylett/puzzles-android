@@ -23,7 +23,6 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.problems.ProblemGroup
 import org.gradle.api.problems.Problems
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -126,29 +125,23 @@ abstract class EndiveCompileTask : DefaultTask() {
 
     if (interpreted.isNotEmpty()) {
       val reporter = problems.reporter
+      val interpretedProblem =
+        problems.groups.others
+          .group("endive")
+          .problemId("interpreted")
 
-      val problems =
-        interpreted
-          .stream()
-          .map {
-            reporter.create(interpretedProblem) {
-              details("Function $it left to be interpreted")
-            }
-          }.toList()
+      val found =
+        interpreted.map {
+          reporter.create(interpretedProblem) {
+            contextualLabel("Function left to be interpreted")
+            details("Function $it left to be interpreted")
+          }
+        }
       throw reporter.throwing(
         RuntimeException("Endive left ${interpreted.size} function(s) to the interpreter"),
-        problems,
+        found,
       )
     }
-  }
-
-  companion object {
-    val interpretedProblem =
-      org.gradle.api.problems.ProblemId.create(
-        "interpreted",
-        "Function left to be interpreted",
-        ProblemGroup.create("endive", "Endive Problems"),
-      )
   }
 }
 

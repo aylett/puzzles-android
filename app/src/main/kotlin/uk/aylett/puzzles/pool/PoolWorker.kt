@@ -100,6 +100,7 @@ class PoolWorker(
     /** After an [EngineFailure] the heap is suspect: drop the engine and build a new one on demand. */
     fun discard() {
       runCatching { engine?.close() }
+        .onFailure { Log.w(LOG_TAG, "Could not close the pool's engine", it) }
       engine = null
     }
 

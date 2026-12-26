@@ -638,6 +638,27 @@ process, because it has to test the APK that R8 minified, which is the one playe
 need would change what was being tested. So it knows the app only by what is on the screen, and finds
 out whether a puzzle was drawn by looking at a screenshot.
 
+## Warnings are errors
+
+**Check for warnings before pushing.** Kotlin warnings (deprecations included), build script warnings
+and Gradle's own deprecations all fail the build, locally as in CI. With an Android SDK, this
+compiles every source set, the instrumented tests included, and needs no device:
+
+```sh
+./gradlew build :engine:assembleDebugAndroidTest :smoke:assembleRelease --warning-mode=fail --continue
+```
+
+`build` alone misses the instrumented and smoke tests.
+
+Without an SDK (a cloud agent cannot reach Google's Maven repository), that command cannot run.
+Compile what you can reach, such as `build-logic` or the engine sources in a scratch JVM project,
+and look for `@Deprecated` on each API you add a call to. Then push, and treat the change as
+unchecked until both CI build jobs pass. A warning is a `w:` line in their logs.
+
+Prefer moving to the replacement over `@Suppress`. Where there is none, suppress the one declaration
+and say why. A Renovate update that deprecates something we use now fails CI instead of merging
+itself, so someone has to make that move on its branch.
+
 ## Toolchain
 
 The toolchain is pinned to Temurin 21 because AGP dislikes newer. The versions and style rules are
