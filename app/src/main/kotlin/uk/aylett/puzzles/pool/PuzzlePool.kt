@@ -16,15 +16,19 @@
 package uk.aylett.puzzles.pool
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import uk.aylett.puzzles.data.StoredField
 import uk.aylett.puzzles.data.storedField
 import uk.aylett.puzzles.engine.ConfigField
 import uk.aylett.puzzles.engine.NewGameSource
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -76,8 +80,11 @@ data class PoolKindSummary(
  * A save rather than a game id because it keeps what a game id loses: the seed, and the solver's
  * auxiliary data, without which Solve fails for any back end that cannot re-derive the answer.
  *
- * It lives in [dir], which should be excluded from backup: it is bulk, regenerable, and says
- * nothing about the player. All access is serialised by one lock, since [take] runs on the engine
+ * Beside each kind's games it counts how many were asked for on each recent day, which is what
+ * decides how many are worth keeping (see [PoolPolicy.target]).
+ *
+ * It lives in [dir], which should be excluded from backup: it is bulk, and of no use on another
+ * device. All access is serialised by one lock, since [take] runs on the engine
  * thread while the generating worker calls [put] from its own. Each game is its own file, written
  * beside and renamed into place as [uk.aylett.puzzles.data.SavedGameStore] does, so being killed
  * mid-write cannot leave a truncated game for the next [take].
@@ -91,6 +98,8 @@ class PuzzlePool(
    * synchronously. Outside the lock.
    */
   private val onMissed: (PoolKey) -> Unit = {},
+  /** The player's own calendar day, which "games in a day" means. */
+  private val today: () -> LocalDate = LocalDate::now,
 ) : NewGameSource {
   private val lock = Any()
 
@@ -106,24 +115,64 @@ class PuzzlePool(
     bytes: ByteArray,
   ) {
     synchronized(lock) {
-      val target = keyDir(key)
-      target.mkdirs()
-      // The directory names are a hash and a sanitised title, neither of which can be turned back
-      // into a key, so the status screen could not say what a pool is for without this.
-      val keyFile = File(target, KEY_FILE)
-      if (!keyFile.exists()) {
-        keyFile.writeText(Json.encodeToString(PoolKey.serializer(), key))
-      }
+      val target = prepare(key)
       // Oldest first when taking, so a game does not sit for ever behind newer ones.
       val name = "${System.currentTimeMillis()}-${UUID.randomUUID()}"
-      val temp = File(target, "$name.tmp")
-      temp.writeBytes(bytes)
-      Files.move(
-        temp.toPath(),
-        File(target, name + SUFFIX).toPath(),
-        StandardCopyOption.ATOMIC_MOVE,
-        StandardCopyOption.REPLACE_EXISTING,
+      writeAtomically(File(target, name + SUFFIX), bytes)
+    }
+  }
+
+  /** The most games of [key] asked for on any one of the last [PoolPolicy.HISTORY_DAYS] days. */
+  fun busiestDay(key: PoolKey): Int =
+    synchronized(lock) { recentDemand(keyDir(key)).values.maxOrNull() ?: 0 }
+
+  private fun prepare(key: PoolKey): File {
+    val target = keyDir(key)
+    target.mkdirs()
+    // The directory names are a hash and a sanitised title, neither of which can be turned back
+    // into a key, so the status screen could not say what a pool is for without this.
+    val keyFile = File(target, KEY_FILE)
+    if (!keyFile.exists()) {
+      keyFile.writeText(Json.encodeToString(PoolKey.serializer(), key))
+    }
+    return target
+  }
+
+  private fun writeAtomically(
+    target: File,
+    bytes: ByteArray,
+  ) {
+    val temp = File(target.parentFile, "${target.name}.tmp")
+    temp.writeBytes(bytes)
+    Files.move(
+      temp.toPath(),
+      target.toPath(),
+      StandardCopyOption.ATOMIC_MOVE,
+      StandardCopyOption.REPLACE_EXISTING,
+    )
+  }
+
+  /** Games asked for by day ([LocalDate.toEpochDay]), without days too old to matter. */
+  private fun recentDemand(keyDir: File): Map<Long, Int> {
+    val now = today().toEpochDay()
+    val recent = now - PoolPolicy.HISTORY_DAYS + 1..now
+    return runCatching {
+      Json.decodeFromString(demandSerializer, File(keyDir, DEMAND_FILE).readText())
+    }.getOrDefault(emptyMap())
+      .filterKeys { it in recent }
+  }
+
+  private fun recordDemand(key: PoolKey) {
+    // Never worth failing the game being started for: a lost count only makes a pool smaller.
+    try {
+      val target = prepare(key)
+      val demand = recentDemand(target).toMutableMap()
+      demand.merge(today().toEpochDay(), 1, Int::plus)
+      writeAtomically(
+        File(target, DEMAND_FILE),
+        Json.encodeToString(demandSerializer, demand).toByteArray(),
       )
+    } catch (_: IOException) {
     }
   }
 
@@ -134,6 +183,8 @@ class PuzzlePool(
     val key = PoolKey.of(gameName, settings)
     val taken =
       synchronized(lock) {
+        // Asked for is what counts, not handed out: an empty pool is the one that was too small.
+        recordDemand(key)
         val available = games(keyDir(key))
         val next = available.firstOrNull()
         if (next == null) {
@@ -190,23 +241,17 @@ class PuzzlePool(
   }
 
   /**
-   * Makes the pools for [game] exactly [wanted] (key id to the most to keep): kinds no longer wanted
-   * are removed, and pools over their allowance lose their oldest games. This is how a custom type
-   * that has fallen out of the last three, or a game that is no longer a favourite, stops costing
-   * space.
+   * Removes the pools for [game] whose key id is not in [wanted], which is how a custom type that
+   * has fallen out of the last three stops costing space. A wanted pool holding more than its
+   * target keeps every game: they are already made, and are used up rather than replaced.
    */
   fun retain(
     game: String,
-    wanted: Map<String, Int>,
+    wanted: Set<String>,
   ) {
     synchronized(lock) {
       File(dir, directoryName(game)).listFiles()?.forEach { keyDir ->
-        val limit = wanted[keyDir.name]
-        if (limit == null) {
-          keyDir.deleteRecursively()
-        } else {
-          games(keyDir).dropLast(limit).forEach { it.delete() }
-        }
+        if (keyDir.name !in wanted) keyDir.deleteRecursively()
       }
     }
   }
@@ -214,6 +259,8 @@ class PuzzlePool(
   private companion object {
     const val SUFFIX = ".sav"
     const val KEY_FILE = "key.json"
+    const val DEMAND_FILE = "demand.json"
+    val demandSerializer = MapSerializer(Long.serializer(), Int.serializer())
     val UNSAFE = Regex("[^A-Za-z0-9._-]")
   }
 }

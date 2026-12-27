@@ -66,6 +66,8 @@ class PoolFillerPropertyTest {
     val broken: Boolean,
     /** Games already pooled, by size, some of which may not be wanted any more. */
     val pooled: List<Int>,
+    /** How many games of each size from 1 were asked for in a day. */
+    val played: List<Int> = emptyList(),
   ) {
     val wanted = (listOf(default) + presets + nested + custom).toSet()
   }
@@ -83,8 +85,9 @@ class PoolFillerPropertyTest {
         Arb.boolean(),
         broken,
         Arb.list(size, 0..25),
-      ) { default, presets, nested, custom, favourite, configurable, isBroken, pooled ->
-        Puzzle(default, presets, nested, custom, favourite, configurable, isBroken, pooled)
+        Arb.list(Arb.int(0, 12), 6..6),
+      ) { default, presets, nested, custom, favourite, configurable, isBroken, pooled, played ->
+        Puzzle(default, presets, nested, custom, favourite, configurable, isBroken, pooled, played)
       },
       1..3,
     )
@@ -111,6 +114,10 @@ class PoolFillerPropertyTest {
 
     init {
       puzzles.forEachIndexed { index, puzzle ->
+        // Asked for while the pool was still empty, which counts and takes nothing.
+        puzzle.played.forEachIndexed { size, times ->
+          repeat(times) { pool.take(name(index), settings(size + 1)) }
+        }
         puzzle.pooled.forEach { pool.put(key(index, it), "$index:$it".toByteArray()) }
       }
     }
@@ -194,21 +201,25 @@ class PoolFillerPropertyTest {
         assertEquals(order.sortedDescending(), order)
 
         puzzles.forEachIndexed { index, puzzle ->
+          // A broken generator only shows itself if some kind is short.
+          val fails =
+            puzzle.broken &&
+              puzzle.wanted.any { size ->
+                puzzle.pooled.count { it == size } < PoolPolicy.target(puzzle.played[size - 1])
+              }
           for (size in 1..6) {
             val had = puzzle.pooled.count { it == size }
-            val target = PoolPolicy.target(puzzle.favourite)
+            val target = PoolPolicy.target(puzzle.played[size - 1])
             val found = fixture.contents(index, size)
             val about = "${name(index)} size $size of $puzzle"
             when {
               // Left as they were: a puzzle that failed part way must not lose its games.
-              !puzzle.configurable || puzzle.broken -> assertEquals(had, found.size, about)
+              !puzzle.configurable || fails -> assertEquals(had, found.size, about)
 
               size !in puzzle.wanted -> assertEquals(0, found.size, about)
 
-              // What becomes of a surplus is a matter of sizing policy, not of filling.
-              had > target -> assertTrue(found.size >= target, about)
-
-              else -> assertEquals(target, found.size, about)
+              // A surplus is left to be used up.
+              else -> assertEquals(maxOf(had, target), found.size, about)
             }
             assertTrue(found.all { it == "$index:$size" })
           }

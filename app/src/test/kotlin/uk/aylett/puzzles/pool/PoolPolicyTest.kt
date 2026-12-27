@@ -28,9 +28,15 @@ class PoolPolicyTest {
   }
 
   @Test
-  fun `favourites keep twenty and everything else ten`() {
-    assertEquals(20, PoolPolicy.target(favourite = true))
-    assertEquals(10, PoolPolicy.target(favourite = false))
+  fun `a kind not played much still keeps five`() {
+    listOf(0, 1, 4).forEach { assertEquals(5, PoolPolicy.target(it)) }
+  }
+
+  @Test
+  fun `a busy kind keeps a tenth more than its busiest day, rounded up`() {
+    assertEquals(6, PoolPolicy.target(5))
+    assertEquals(11, PoolPolicy.target(10))
+    assertEquals(13, PoolPolicy.target(11))
   }
 
   @Test

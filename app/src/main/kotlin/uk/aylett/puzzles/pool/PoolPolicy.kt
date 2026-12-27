@@ -41,13 +41,19 @@ enum class Refill {
  * charging and otherwise only to replace what was just used.
  */
 object PoolPolicy {
-  /** Games kept per type for favourites, which the player is most likely to start. */
-  const val FAVOURITE_TARGET = 20
+  /** The fewest games worth having of each kind, so that even one never played starts at once. */
+  const val MINIMUM_TARGET = 5
 
-  /** Games kept per type for everything else. */
-  const val OTHER_TARGET = 10
+  /** How far back to look for the busiest day, today included. */
+  const val HISTORY_DAYS = 30
 
-  fun target(favourite: Boolean) = if (favourite) FAVOURITE_TARGET else OTHER_TARGET
+  /**
+   * How many games to keep of a kind whose busiest day in the last [HISTORY_DAYS] used
+   * [busiestDay] of them: a tenth more than that, rounded up, and at least [MINIMUM_TARGET].
+   *
+   * A pool holding more than this is left to run down; see [PuzzlePool.retain].
+   */
+  fun target(busiestDay: Int): Int = maxOf(MINIMUM_TARGET, (busiestDay * 11 + 9) / 10)
 
   /**
    * Decided when a game is taken and the pool for its type is left empty, using the power state

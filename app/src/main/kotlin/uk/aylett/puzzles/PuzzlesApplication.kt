@@ -31,13 +31,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import uk.aylett.puzzles.data.AppPreferences
 import uk.aylett.puzzles.data.CustomPresetStore
 import uk.aylett.puzzles.engine.PuzzleEngine
 import uk.aylett.puzzles.pool.AndroidPowerState
@@ -107,7 +105,7 @@ class PuzzlesApplication :
 
   /**
    * Games generated ahead of time. Excluded from backup, as it is bulk that can be regenerated and
-   * says nothing about the player. Process-wide because the engine thread reads it while the worker
+   * is of no use on another device. Process-wide because the engine thread reads it while the worker
    * writes it, and they must agree on the one lock.
    */
   val puzzlePool: PuzzlePool by lazy {
@@ -131,12 +129,11 @@ class PuzzlesApplication :
   override fun onCreate() {
     super.onCreate()
     poolScheduler.schedulePeriodicFill()
-    // The targets depend on which games are favourites and on the custom types in use, so a change
-    // to either may mean pools to fill. The debounce lets a burst of edits settle into one request.
+    // A new custom type is a pool to fill. The debounce lets a burst of edits settle into one
+    // request.
     applicationScope.launch {
-      combine(AppPreferences(this@PuzzlesApplication).favourites, customPresetStore.all) { f, c ->
-        f to c
-      }.distinctUntilChanged()
+      customPresetStore.all
+        .distinctUntilChanged()
         .debounce(POOL_REQUEST_DEBOUNCE_MS)
         .collect { poolScheduler.requestFill() }
     }
