@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import uk.aylett.puzzles.engine.ConfigField
 import java.io.File
+import java.time.LocalDate
 
 class PuzzlePoolTest {
   @TempDir
@@ -30,7 +31,12 @@ class PuzzlePoolTest {
 
   private val emptied = mutableListOf<PoolKey>()
   private val missed = mutableListOf<PoolKey>()
-  private val pool by lazy { PuzzlePool(dir, { emptied += it }, { missed += it }) }
+  private var today = LocalDate.of(2026, 3, 1)
+  private val pool by lazy { open() }
+
+  private fun open() = PuzzlePool(dir, { emptied += it }, { missed += it }, { today })
+
+  private fun takeTimes(times: Int) = repeat(times) { pool.take("Solo", size("9")) }
 
   private fun size(value: String) = listOf(ConfigField.Text("Width", "", value))
 
@@ -88,19 +94,49 @@ class PuzzlePoolTest {
   }
 
   @Test
-  fun `retain drops kinds no longer wanted and trims the oldest from the rest`() {
+  fun `retain drops kinds no longer wanted and keeps every game of the rest`() {
     val other = PoolKey.of("Solo", size("6"))
-    repeat(3) {
-      pool.put(key, byteArrayOf(it.toByte()))
-      Thread.sleep(2)
-    }
+    repeat(8) { pool.put(key, byteArrayOf(it.toByte())) }
     pool.put(other, byteArrayOf(9))
 
-    pool.retain("Solo", mapOf(key.id to 2))
+    pool.retain("Solo", setOf(key.id))
 
     assertEquals(0, pool.count(other))
+    // More than its target, and still all there to be used up.
+    assertEquals(8, pool.count(key))
+  }
+
+  @Test
+  fun `the busiest day counts every game asked for, whether or not one was waiting`() {
+    assertEquals(0, pool.busiestDay(key))
+    pool.put(key, byteArrayOf(1))
+    takeTimes(3)
+    today = today.plusDays(1)
+    takeTimes(2)
+
+    assertEquals(3, pool.busiestDay(key))
+    assertEquals(0, pool.busiestDay(PoolKey.of("Solo", size("6"))))
+  }
+
+  @Test
+  fun `a busy day is remembered for thirty days, across restarts`() {
+    takeTimes(7)
+    today = today.plusDays(29)
+    takeTimes(1)
+
+    assertEquals(7, open().busiestDay(key))
+
+    today = today.plusDays(1)
+    assertEquals(1, open().busiestDay(key))
+  }
+
+  @Test
+  fun `an unreadable count is started again rather than stopping the game`() {
+    pool.put(key, byteArrayOf(1))
+    File(dir, "Solo/${key.id}/demand.json").writeText("{")
+
     assertArrayEquals(byteArrayOf(1), pool.take("Solo", size("9")))
-    assertArrayEquals(byteArrayOf(2), pool.take("Solo", size("9")))
+    assertEquals(1, pool.busiestDay(key))
   }
 
   @Test

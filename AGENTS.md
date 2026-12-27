@@ -355,27 +355,30 @@ Generation can take many seconds, so games are made ahead of time and kept in `P
   particular game, and not for Restart. The entry is deleted *before* it is used, so a save that traps
   the engine cannot be offered again; one the mid-end merely rejects falls through to generating.
 - **Filled by `PoolWorker`, on an engine of its own** (what to make is decided in `PoolFiller`).
-  The shared engine thread runs one thing at a
-  time and a generation can take many seconds, so filling it there would queue the player's next tap
-  behind a puzzle nobody asked for. That engine has no `newGameSource`, or it would take from what
-  it is filling. An `EngineFailure` abandons that game for the pass and carries on on a fresh engine.
+  The shared engine thread runs one thing at a time and a generation can take many seconds, so
+  filling it there would queue the player's next tap behind a puzzle nobody asked for. That engine
+  has no `newGameSource`, or it would take from what it is filling. An `EngineFailure` abandons that
+  game for the pass and carries on on a fresh engine.
 - **Targets**: every preset (all submenus), the game's default parameters and the stored custom
-  types, with more kept for favourites than for the rest (the numbers are in `PoolPolicy`).
-  Favourites are done first.
-  `PuzzlePool.retain` removes kinds that are no longer wanted and trims over-full ones, per game and
-  only once that game was enumerated in full.
-- **When**: WorkManager, constrained to charging (periodically, and whenever favourites or custom
-  types change). When a pool is emptied by a game being taken, `PoolPolicy.refillAfterEmptied`
-  decides then: charging fills everything, on battery makes exactly one replacement, power saving
-  mode does nothing. A take that finds the pool empty (a fresh install) generates synchronously as
-  before and also requests a fill, which still waits for the charger. WorkManager was chosen over `JobScheduler` to survive reboots, at the price of
+  types. How many of each is kept follows that kind's own busiest recent day, with a floor (the
+  numbers are in `PoolPolicy`), so favourites get no allowance of their own, though they are still
+  done first. `PuzzlePool.take` counts the games asked for by day, found or not; this stays on the
+  device. A pool over its target is not trimmed, as the games are already paid for, only left to run
+  down. `PuzzlePool.retain` removes kinds that are no longer wanted, per game and only once that
+  game was enumerated in full.
+- **When**: WorkManager, constrained to charging (periodically, and whenever custom types change).
+  When a pool is emptied by a game being taken, `PoolPolicy.refillAfterEmptied` decides then:
+  charging fills everything, on battery makes exactly one replacement, power saving mode does
+  nothing. A take that finds the pool empty (a fresh install) generates synchronously as before and
+  also requests a fill, which still waits for the charger. WorkManager was chosen over
+  `JobScheduler` to survive reboots, at the price of
   its merged-manifest permissions: `WAKE_LOCK` and `RECEIVE_BOOT_COMPLETED` remain, while
   `ACCESS_NETWORK_STATE` and `FOREGROUND_SERVICE` are removed with `tools:node="remove"`, because the
   goal is a permission list that cannot be read as tracking or reporting back.
 - **Custom types clean up after themselves**: `CustomPresetStore` reports each preset that falls off
   the three-entry list and `PuzzlePool.discard` removes its games at once; `retain` is only the
   backstop.
-- Excluded from backup: it is bulk, regenerable and says nothing about the player.
+- Excluded from backup: it is bulk and of no use on another device.
 
 **Undoing a new game is ours, not the mid-end's.** `midend.c` can undo New game, but restoring any save
 clears that, so it never worked for a pre-generated game, and it refuses to cross a change of

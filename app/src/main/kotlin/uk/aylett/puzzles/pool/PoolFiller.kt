@@ -93,15 +93,13 @@ class PoolFiller(
     engines: EngineSupplier,
     favourites: Set<String>,
   ) {
-    // Favourites first: they have the bigger allowance and are the ones most likely to be wanted
-    // if this pass is cut short.
+    // Favourites first: they are the ones most likely to be wanted if this pass is cut short.
     val games = engines.get().games.sortedBy { it.name !in favourites }
     for (game in games) {
       currentCoroutineContext().ensureActive()
       val custom = customTypes(game.name)
-      val target = PoolPolicy.target(game.name in favourites)
       try {
-        fillGame(engines.get(), game, custom, target)
+        fillGame(engines.get(), game, custom)
       } catch (e: EngineFailure) {
         Log.w(LOG_TAG, "Giving up on ${game.name} for this pass", e)
         engines.discard()
@@ -113,18 +111,17 @@ class PoolFiller(
     engine: PuzzleEngine,
     game: GameInfo,
     custom: List<CustomPreset>,
-    perKind: Int,
   ) {
     if (!game.canConfigure) return
     val session = engine.openGame(game.index)
     try {
       val targets = targets(session, game, custom)
       for (target in targets) {
-        generate(session, target, perKind)
+        generate(session, target, PoolPolicy.target(pool.busiestDay(target.key)))
       }
       // Only once the whole game has been enumerated: a game that failed part way would otherwise
       // look as if its other kinds were no longer wanted, and have their pools deleted.
-      pool.retain(game.name, targets.associate { it.key.id to perKind })
+      pool.retain(game.name, targets.mapTo(HashSet()) { it.key.id })
     } finally {
       closeQuietly(session)
     }

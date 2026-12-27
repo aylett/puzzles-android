@@ -64,7 +64,7 @@ class PuzzlePoolPropertyTest {
 
     data class Retain(
       val game: String,
-      val limits: Map<Int, Int>,
+      val wanted: Set<Int>,
     ) : Step
 
     /** The app restarting, which must find what it left. */
@@ -81,10 +81,9 @@ class PuzzlePoolPropertyTest {
       kind.map { Step.Discard(it) },
       Arb.bind(
         Arb.element(kinds.map { it.game }),
-        Arb.list(Arb.int(-1, 3), kinds.size..kinds.size),
-      ) { game, limits ->
-        // A limit of -1 stands for the kind not being wanted at all.
-        Step.Retain(game, limits.indices.filter { limits[it] >= 0 }.associateWith { limits[it] })
+        Arb.list(kind, 0..kinds.size).map { it.toSet() },
+      ) { game, wanted ->
+        Step.Retain(game, wanted)
       },
       Arb.constant(Step.Reopen),
     )
@@ -136,24 +135,12 @@ class PuzzlePoolPropertyTest {
               val mine = kinds.indices.filter { kinds[it].game == step.game }
               pool.retain(
                 step.game,
-                step.limits.filterKeys { it in mine }.mapKeys { kinds[it.key].key.id },
+                step.wanted
+                  .filter { it in mine }
+                  .map { kinds[it].key.id }
+                  .toSet(),
               )
-              // Which of them go is by age, to the millisecond, so only the number is checked.
-              mine.forEach { i ->
-                val keep = step.limits[i] ?: 0
-                val left = minOf(keep, model[i].size)
-                assertEquals(left, pool.count(kinds[i].key))
-                val remaining =
-                  generateSequence { pool.take(kinds[i].game, kinds[i].settings) }
-                    .map { it.decodeToString() }
-                    .toList()
-                assertEquals(left, remaining.size)
-                assertTrue(model[i].containsAll(remaining))
-                model[i].retainAll(remaining.toSet())
-                remaining.forEach { pool.put(kinds[i].key, it.toByteArray()) }
-              }
-              emptied.clear()
-              missed.clear()
+              mine.filter { it !in step.wanted }.forEach { model[it].clear() }
             }
 
             Step.Reopen -> {
