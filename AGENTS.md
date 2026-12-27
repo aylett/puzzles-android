@@ -354,7 +354,8 @@ Generation can take many seconds, so games are made ahead of time and kept in `P
   settings section of the config dialog. Not for a game id, a seed or a description, which name a
   particular game, and not for Restart. The entry is deleted *before* it is used, so a save that traps
   the engine cannot be offered again; one the mid-end merely rejects falls through to generating.
-- **Filled by `PoolWorker`, on an engine of its own.** The shared engine thread runs one thing at a
+- **Filled by `PoolWorker`, on an engine of its own** (what to make is decided in `PoolFiller`).
+  The shared engine thread runs one thing at a
   time and a generation can take many seconds, so filling it there would queue the player's next tap
   behind a puzzle nobody asked for. That engine has no `newGameSource`, or it would take from what
   it is filling. An `EngineFailure` abandons that game for the pass and carries on on a fresh engine.
