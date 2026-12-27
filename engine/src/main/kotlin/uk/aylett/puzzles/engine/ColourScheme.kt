@@ -53,20 +53,26 @@ data class ColourScheme(
       val hue = (hash % 360).toFloat()
       return ColourScheme(
         dark,
-        PaletteTransform.oklch(if (dark) 0.32f else 0.92f, TINT_CHROMA, hue),
+        capChannels(PaletteTransform.oklch(if (dark) 0.32f else 0.92f, TINT_CHROMA, hue)),
       )
     }
 
     private const val TINT_CHROMA = 0.025f
 
-    // Back ends scale the background to make other colours (Twiddle multiplies by 1.1) and assert
-    // the result is still within 0..1, so no channel may exceed 1/1.1. Upstream's own default is a
-    // grey no lighter than this.
+    // Back ends scale the background to make other colours (Twiddle multiplies by 1.1) and the
+    // mid-end asserts the result is still within 0..1, so no channel may exceed 1/1.1. Upstream's
+    // own default is a grey no lighter than this.
     private const val MAX_CHANNEL = 0xE0
 
+    /** Darkens all channels by the same amount, as clipping them singly would wash out the tint. */
     private fun capChannels(argb: Int): Int {
-      fun c(shift: Int) = minOf((argb shr shift) and 0xFF, MAX_CHANNEL)
-      return (0xFF shl 24) or (c(16) shl 16) or (c(8) shl 8) or c(0)
+      fun c(shift: Int) = (argb shr shift) and 0xFF
+      val excess = maxOf(c(16), c(8), c(0)) - MAX_CHANNEL
+      if (excess <= 0) return argb
+      return (0xFF shl 24) or
+        ((c(16) - excess) shl 16) or
+        ((c(8) - excess) shl 8) or
+        (c(0) - excess)
     }
 
     /** What the front end has always reported as the default colour: a light neutral grey. */

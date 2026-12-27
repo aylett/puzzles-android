@@ -626,6 +626,10 @@ classes, so tests mock them with MockK rather than hiding them behind interfaces
 exist for the tests. Anything that needs the real engine belongs in `engine/src/androidTest`.
 The commands to run them are in the README.
 
+Property tests use `kotest-property` from inside ordinary JUnit tests, so there is no second test
+engine. Not jqwik: from 1.10 it forbids use by coding agents and prints instructions aimed at them
+into the test output, and Renovate would merge that update by itself.
+
 CI runs the device tests on an emulator because Renovate's updates merge and release themselves:
 nobody looks at a new Endive or WASM build before players have it, so the tests have to. `Build` in
 `build.yml` is the only check the merge queue requires, and does nothing but gather the results of

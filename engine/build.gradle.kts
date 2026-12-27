@@ -83,6 +83,7 @@ dependencies {
   implementation(libs.androidx.core.ktx)
 
   testImplementation(libs.junit.jupiter)
+  testImplementation(libs.kotest.property)
   testRuntimeOnly(libs.junit.platform.launcher)
 
   // The engine can only really be exercised on a device: it needs a dexed build of the translated
