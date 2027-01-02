@@ -96,6 +96,7 @@ class BitmapDrawingSink(
     }
   private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val textBounds = Rect()
+  private val sampled = IntArray(SAMPLES * SAMPLES)
 
   /**
    * Records [scale] without touching the bitmap. This must be called *before* `midend_size`: back
@@ -150,6 +151,14 @@ class BitmapDrawingSink(
   /** A copy of the current surface, for tests and diagnostics. Engine thread only. */
   fun snapshot(): Bitmap? = bitmap?.copy(Bitmap.Config.ARGB_8888, false)
 
+  /** Copies part of the surface, in physical pixels, row by row into [into]. For tests. */
+  internal fun copyPixels(
+    area: Rect,
+    into: IntArray,
+  ) {
+    bitmap?.getPixels(into, 0, area.width(), area.left, area.top, area.width(), area.height())
+  }
+
   /**
    * Returns whether the mid-end has painted anything since the last call, and clears the flag.
    *
@@ -200,7 +209,6 @@ class BitmapDrawingSink(
   ) {
     val c = canvas ?: return
     val argb = colourOrNull(colour) ?: return
-    textPaint.color = argb
     textPaint.typeface =
       if (fontType == FontType.FIXED) Typeface.MONOSPACE else Typeface.SANS_SERIF
     // Upstream front ends pass the font height and treat it as roughly the em size; there is no
@@ -213,16 +221,62 @@ class BitmapDrawingSink(
         else -> Paint.Align.LEFT
       }
 
+    textPaint.getTextBounds(text, 0, text.length, textBounds)
     var baselineY = y.toFloat()
     if (align and Align.V_CENTRE != 0) {
       // y is the vertical centre of the text, not the baseline. Measure the actual glyph bounds
       // rather than assuming a fixed ascent/descent split, because puzzles centre digits in cells
       // and font metrics (which include leading and descenders for characters not present) put the
       // baseline in a visibly different place than the drawn glyphs' true centre.
-      textPaint.getTextBounds(text, 0, text.length, textBounds)
       baselineY = y - (textBounds.top + textBounds.bottom) / 2f
     }
+    val advance = textPaint.measureText(text)
+    val left =
+      when (textPaint.textAlign) {
+        Paint.Align.CENTER -> x - advance / 2
+        Paint.Align.RIGHT -> x - advance
+        else -> x.toFloat()
+      }
+    val background = backgroundUnder(left + textBounds.left, baselineY + textBounds.top)
+    textPaint.color = if (background == null) argb else Legibility.readable(argb, background)
     c.drawText(text, x.toFloat(), baselineY, textPaint)
+  }
+
+  /**
+   * The commonest colour already painted where the glyphs of [textBounds] are about to go, with
+   * their top left corner at ([left], [top]) in the mid-end's coordinates; null if that is nowhere
+   * on the surface.
+   */
+  private fun backgroundUnder(
+    left: Float,
+    top: Float,
+  ): Int? {
+    val surface = bitmap ?: return null
+    var samples = 0
+    for (row in 0 until SAMPLES) {
+      val y = ((top + textBounds.height() * row / (SAMPLES - 1f)) * canvasScale).toInt()
+      if (y !in 0 until surface.height) continue
+      for (column in 0 until SAMPLES) {
+        val x = ((left + textBounds.width() * column / (SAMPLES - 1f)) * canvasScale).toInt()
+        if (x !in 0 until surface.width) continue
+        val pixel = surface.getPixel(x, y)
+        // Nothing has been painted here yet.
+        if (pixel ushr 24 == 0) continue
+        sampled[samples++] = pixel
+      }
+    }
+    sampled.sort(0, samples)
+    var commonest: Int? = null
+    var longest = 0
+    var run = 0
+    for (i in 0 until samples) {
+      run = if (i > 0 && sampled[i] == sampled[i - 1]) run + 1 else 1
+      if (run > longest) {
+        longest = run
+        commonest = sampled[i]
+      }
+    }
+    return commonest
   }
 
   override fun drawRect(
@@ -420,5 +474,10 @@ class BitmapDrawingSink(
     val c = rawCanvas ?: return
     val source = blitters[handle] ?: return
     c.drawBitmap(source, (x * scale).toFloat(), (y * scale).toFloat(), null)
+  }
+
+  private companion object {
+    /** Points sampled along each side of a piece of text to find what is behind it. */
+    const val SAMPLES = 5
   }
 }
