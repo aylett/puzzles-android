@@ -451,6 +451,18 @@ lowlight has nowhere to go, leaving Mines' and Flip's tiles indistinguishable fr
 Checked by eye on all 40 games on a Pixel 6 Pro; the hand-written index heuristics in
 `PaletteTransform` are the part most likely to need a per-game override if a puzzle is added.
 
+## Readable text
+
+Games pick text colours for a light desktop window, and several are hard to read even there
+(Dominosa's green highlight), more so once darkened (greyed-out clues vanish). Which colour lands on
+which is only known as it is drawn, so `BitmapDrawingSink.drawText` samples what is already under
+the glyphs and, below WCAG's 3:1, moves the text's lightness until it gets there, keeping its hue
+(`Legibility`). Doing it there rather than in the palette covers every game and state without a
+table of which entry sits on which. Text in exactly the background's colour is left hidden.
+
+`ReadabilityTest` (on the emulator) plays every puzzle in light and dark and measures the drawn
+pixels. It judges text only: nothing says which shapes carry meaning.
+
 ## Settings
 
 Every setting lives in one place, the Settings screen; a puzzle's own Preferences dialog is the

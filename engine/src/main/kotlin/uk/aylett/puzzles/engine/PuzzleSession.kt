@@ -245,18 +245,7 @@ class PuzzleSession internal constructor(
   }
 
   private fun applyPalette() {
-    val packed =
-      if (colourScheme.dark) {
-        // Which entries are fixed colours, rather than derived from the default colour, can only
-        // be found by asking twice; see ColourScheme.
-        PaletteTransform.darken(
-          reference = coloursFor(ColourScheme.LIGHT_BACKGROUND),
-          themed = coloursFor(colourScheme.background),
-        )
-      } else {
-        val rgb = coloursFor(colourScheme.background)
-        IntArray(rgb.size / 3) { i -> PaletteTransform.pack(rgb.copyOfRange(i * 3, i * 3 + 3)) }
-      }
+    val packed = PaletteTransform.palette(colourScheme, ::coloursFor)
     sink.setPalette(packed)
     // By convention entry 0 is the background. Whatever the game made of the colour we offered
     // (bevel derivation can shift it), the screen around the puzzle should match what it drew.

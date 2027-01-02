@@ -83,6 +83,37 @@ data class ColourScheme(
 /** Derives a dark palette from two runs of the same game's `colours` callback. */
 internal object PaletteTransform {
   /**
+   * The colours to draw a game in under [scheme], packed ARGB.
+   *
+   * @param coloursFor asks the game for its palette, given a default background colour.
+   */
+  fun palette(
+    scheme: ColourScheme,
+    coloursFor: (Int) -> FloatArray,
+  ): IntArray {
+    if (scheme.dark) {
+      // Which entries are fixed colours, rather than derived from the default colour, can only be
+      // found by asking twice; see ColourScheme.
+      return darken(
+        reference = coloursFor(ColourScheme.LIGHT_BACKGROUND),
+        themed = coloursFor(scheme.background),
+      )
+    }
+    val rgb = coloursFor(scheme.background)
+    return IntArray(rgb.size / 3) { i -> pack(rgb.copyOfRange(i * 3, i * 3 + 3)) }
+  }
+
+  /** [argb] with its OKLab lightness moved by [shift], keeping hue and chroma as far as it can. */
+  fun shiftLightness(
+    argb: Int,
+    shift: Float,
+  ): Int {
+    fun channel(bits: Int) = ((argb shr bits) and 0xFF) / 255f
+    val (l, a, b) = toOklab(floatArrayOf(channel(16), channel(8), channel(0)))
+    return pack(fromOklab((l + shift).coerceIn(0f, 1f), a, b))
+  }
+
+  /**
    * @param reference the palette as the game makes it against [ColourScheme.LIGHT_BACKGROUND].
    * @param themed the palette as the game makes it against the dark scheme's background.
    * @return packed ARGB: entries that moved with the background are taken as themed, the rest
